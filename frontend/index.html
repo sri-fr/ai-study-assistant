@@ -1,0 +1,315 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<title>AI Study Assistant</title>
+
+<!-- Google Font -->
+<link href="https://fonts.googleapis.com/css2?family=Poppins:wght@300;400;600&display=swap" rel="stylesheet">
+
+<!-- Chart.js -->
+<script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
+
+<style>
+:root{
+    --primary:#6366f1;
+    --secondary:#22c55e;
+    --danger:#ef4444;
+    --bg:#f4f6fb;
+    --card:#ffffff;
+}
+
+*{ box-sizing:border-box; }
+
+body{
+    margin:0;
+    padding:20px;
+    background:var(--bg);
+    font-family:'Poppins',sans-serif;
+}
+
+h1{ text-align:center; }
+
+.section{
+    background:var(--card);
+    border-radius:14px;
+    padding:20px;
+    margin:20px auto;
+    max-width:900px;
+    box-shadow:0 10px 30px rgba(0,0,0,0.08);
+}
+
+input, textarea{
+    width:100%;
+    padding:12px;
+    border-radius:8px;
+    border:1px solid #d1d5db;
+    margin-top:10px;
+    font-family:'Poppins';
+}
+
+textarea{ resize:none; }
+
+button{
+    margin-top:12px;
+    padding:12px 18px;
+    border:none;
+    border-radius:8px;
+    background:var(--primary);
+    color:white;
+    cursor:pointer;
+    transition:.3s;
+}
+
+button:hover{
+    transform:translateY(-2px);
+    box-shadow:0 8px 20px rgba(99,102,241,.4);
+}
+
+.secondary{ background:var(--secondary); }
+
+.status{
+    margin-top:12px;
+    padding:12px;
+    border-radius:10px;
+    background:#eef2ff;
+    animation:pulse 1.5s infinite;
+}
+
+@keyframes pulse{
+    0%{opacity:.6;}
+    50%{opacity:1;}
+    100%{opacity:.6;}
+}
+
+.question-btn{
+    background:#eef2ff;
+    color:#000;
+    width:100%;
+    text-align:left;
+    margin-top:6px;
+}
+
+.feedback{
+    background:#f9fafb;
+    padding:12px;
+    border-radius:10px;
+    white-space:pre-wrap;
+}
+
+.history-item{
+    background:#eef2ff;
+    padding:10px;
+    border-radius:8px;
+    margin-bottom:6px;
+    font-size:14px;
+}
+
+canvas{
+    max-width:300px;
+    margin:auto;
+    display:block;
+}
+</style>
+</head>
+
+<body>
+
+<h1>📘 AI Study Assistant</h1>
+
+<!-- ================= UPLOAD ================= -->
+<div class="section">
+<h3>📄 Upload Study Material</h3>
+
+<input type="file" id="pdfFile" accept=".pdf">
+
+<!-- 🔴 IMPORTANT: type="button" -->
+<button type="button" onclick="uploadPDF()">Upload PDF</button>
+
+<div id="status" class="status">Waiting for upload…</div>
+</div>
+
+<!-- ================= QUESTIONS ================= -->
+<div class="section">
+<h3>❓ Questions</h3>
+
+<input id="question" placeholder="Select or type a question">
+
+<button type="button" onclick="askQuestion()">Confirm Question</button>
+<button type="button" class="secondary" onclick="generateQuestions()">🤖 Auto Generate</button>
+
+<div id="generatedQuestions"></div>
+<div id="reference" class="feedback"></div>
+</div>
+
+<!-- ================= ANSWER ================= -->
+<div class="section" id="answerSection">
+<h3>✍️ Your Answer</h3>
+
+<textarea id="studentAnswer" rows="4" placeholder="Type or speak your answer…"></textarea>
+
+<button type="button" onclick="startVoice()">🎤 Speak</button>
+<button type="button" class="secondary" onclick="evaluateAnswer()">Evaluate</button>
+
+<div id="feedback" class="feedback"></div>
+</div>
+
+<!-- ================= CHART ================= -->
+<div class="section">
+<h3>📊 Performance</h3>
+<canvas id="resultChart"></canvas>
+</div>
+
+<!-- ================= HISTORY ================= -->
+<div class="section">
+<h3>🕘 History</h3>
+<div id="history"></div>
+</div>
+
+<script>
+let chart;
+
+/* ================= UPLOAD (FIXED) ================= */
+async function uploadPDF(){
+    const statusEl = document.getElementById("status");
+    const fileInput = document.getElementById("pdfFile");
+
+    if(!fileInput.files.length){
+        alert("Please select a PDF");
+        return;
+    }
+
+    const fd = new FormData();
+    fd.append("pdf", fileInput.files[0]);
+
+    statusEl.innerText = "⏳ Uploading & analyzing PDF...";
+    statusEl.style.background = "#eef2ff";
+    statusEl.style.animation = "pulse 1.5s infinite";
+
+    try{
+        const r = await fetch("http://127.0.0.1:5000/upload-pdf", {
+            method: "POST",
+            body: fd
+        });
+
+        const d = await r.json();
+
+        if(d.message){
+            statusEl.innerText = "✅ AI Brain Ready! Start answering questions.";
+            statusEl.style.background = "#dcfce7";
+            statusEl.style.animation = "none";
+        }else{
+            statusEl.innerText = "❌ " + d.error;
+            statusEl.style.background = "#fee2e2";
+            statusEl.style.animation = "none";
+        }
+    }catch{
+        statusEl.innerText = "❌ Backend not reachable";
+        statusEl.style.background = "#fee2e2";
+        statusEl.style.animation = "none";
+    }
+}
+
+/* ================= ASK ================= */
+async function askQuestion(){
+    const r = await fetch("http://127.0.0.1:5000/ask",{
+        method:"POST",
+        headers:{'Content-Type':'application/json'},
+        body:JSON.stringify({question:question.value})
+    });
+    const d = await r.json();
+    reference.innerText = d.message || d.error;
+}
+
+/* ================= AUTO QUESTIONS ================= */
+async function generateQuestions(){
+    const r = await fetch("http://127.0.0.1:5000/generate-questions");
+    const d = await r.json();
+
+    generatedQuestions.innerHTML="";
+
+    Object.values(d).flat().forEach(q=>{
+        const b=document.createElement("button");
+        b.className="question-btn";
+        b.innerText=q;
+        b.onclick=()=>{
+            question.value=q;
+            studentAnswer.value="";
+            feedback.innerText="✍️ Question selected. Start answering below.";
+            document.getElementById("answerSection")
+                .scrollIntoView({behavior:"smooth"});
+        };
+        generatedQuestions.appendChild(b);
+    });
+}
+
+/* ================= EVALUATE ================= */
+async function evaluateAnswer(){
+    const r = await fetch("http://127.0.0.1:5000/evaluate",{
+        method:"POST",
+        headers:{'Content-Type':'application/json'},
+        body:JSON.stringify({
+            question:question.value,
+            student_answer:studentAnswer.value
+        })
+    });
+
+    const d = await r.json();
+
+    feedback.innerText =
+        `REFERENCE:\n${d.reference_answer}\n\nFEEDBACK:\n${d.evaluation.feedback.join("\n")}\n\nMOTIVATION:\n${d.evaluation.motivation}`;
+
+    const score=Math.round(d.evaluation.similarity_score*100);
+    drawChart(score);
+    saveHistory(question.value,score);
+}
+
+/* ================= CHART ================= */
+function drawChart(score){
+    if(chart)chart.destroy();
+    chart=new Chart(resultChart,{
+        type:'doughnut',
+        data:{
+            labels:['Correct','Improve'],
+            datasets:[{
+                data:[score,100-score],
+                backgroundColor:['#22c55e','#ef4444']
+            }]
+        },
+        options:{cutout:'70%'}
+    });
+}
+
+/* ================= HISTORY ================= */
+function saveHistory(q,s){
+    const h=JSON.parse(localStorage.getItem("history")||"[]");
+    h.unshift({q,s,t:new Date().toLocaleString()});
+    localStorage.setItem("history",JSON.stringify(h.slice(0,5)));
+    renderHistory();
+}
+
+function renderHistory(){
+    history.innerHTML="";
+    JSON.parse(localStorage.getItem("history")||"[]").forEach(x=>{
+        const d=document.createElement("div");
+        d.className="history-item";
+        d.innerText=`${x.t} | ${x.q} | ${x.s}%`;
+        history.appendChild(d);
+    });
+}
+renderHistory();
+
+/* ================= VOICE ================= */
+function startVoice(){
+    if(!('webkitSpeechRecognition'in window)){
+        alert("Use Chrome for voice input");
+        return;
+    }
+    const r=new webkitSpeechRecognition();
+    r.onresult=e=>studentAnswer.value+=" "+e.results[0][0].transcript;
+    r.start();
+}
+</script>
+
+</body>
+</html>
